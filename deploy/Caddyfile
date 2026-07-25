@@ -1,0 +1,22 @@
+{
+	email ops@atlaspay.world
+}
+
+atlaspay.world {
+	encode zstd gzip
+	reverse_proxy frontend:3000
+}
+
+www.atlaspay.world {
+	redir https://atlaspay.world{uri} permanent
+}
+
+api.atlaspay.world {
+	encode zstd gzip
+	reverse_proxy api:8080
+}
+
+checkout.atlaspay.world {
+	encode zstd gzip
+	reverse_proxy checkout:3001
+}

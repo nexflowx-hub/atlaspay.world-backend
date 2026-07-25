@@ -1,0 +1,386 @@
+openapi: 3.1.0
+info:
+  title: AtlasPAY.World API
+  version: 0.1.0
+  description: |
+    API S2S, merchant e Hosted Checkout do Atlas CORE.
+    Todos os valores monetários são inteiros na unidade mínima da moeda.
+servers:
+  - url: https://api.atlaspay.world/api/v1
+    description: Produção
+  - url: http://localhost:8080/api/v1
+    description: Desenvolvimento
+tags:
+  - name: Auth
+  - name: Merchant
+  - name: Payments
+  - name: Refunds
+  - name: Checkout
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Criar merchant e sandbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Conta criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthEnvelope"
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Entrar no dashboard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Sessão criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthEnvelope"
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Utilizador e organização atuais
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /merchant/bootstrap:
+    get:
+      tags: [Merchant]
+      summary: Contexto inicial do dashboard
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /merchant/dashboard:
+    get:
+      tags: [Merchant]
+      summary: Saldos e atividade
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: currency
+          schema: { type: string, minLength: 3, maxLength: 3, default: EUR }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /merchant/api-keys:
+    get:
+      tags: [Merchant]
+      summary: Listar chaves sem revelar secrets
+      security:
+        - bearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+    post:
+      tags: [Merchant]
+      summary: Criar chave S2S
+      description: O secret é devolvido uma única vez.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes:
+                  type: array
+                  items:
+                    enum: ["*", payments:read, payments:write, checkout:write, refunds:write]
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+  /payment-intents:
+    post:
+      tags: [Payments]
+      summary: Criar Payment Intent
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentIntentInput"
+      responses:
+        "201":
+          description: Payment Intent criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentEnvelope"
+    get:
+      tags: [Payments]
+      summary: Listar Payment Intents
+      security:
+        - apiKey: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /payment-intents/{paymentIntentId}:
+    get:
+      tags: [Payments]
+      summary: Consultar Payment Intent
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentIntentId"
+      responses:
+        "200":
+          description: Payment Intent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentEnvelope"
+  /payment-intents/{paymentIntentId}/confirm:
+    post:
+      tags: [Payments]
+      summary: Confirmar Payment Intent
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/PaymentIntentId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentMethodType]
+              properties:
+                paymentMethodType:
+                  $ref: "#/components/schemas/PaymentMethodType"
+                paymentMethodToken:
+                  type: string
+                  description: Token do provider; nunca PAN ou CVV.
+      responses:
+        "200":
+          description: Estado atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentEnvelope"
+  /refunds:
+    post:
+      tags: [Refunds]
+      summary: Criar refund
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentIntentId]
+              properties:
+                paymentIntentId: { type: string, pattern: "^xpi_" }
+                amount: { type: integer, minimum: 1 }
+                reason: { type: string, maxLength: 240 }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+  /checkout/session:
+    post:
+      tags: [Checkout]
+      summary: Criar Hosted Checkout
+      security:
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutInput"
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+  /checkout/session/{sessionId}:
+    get:
+      tags: [Checkout]
+      summary: Consultar dados públicos da sessão
+      parameters:
+        - in: path
+          name: sessionId
+          required: true
+          schema: { type: string, pattern: "^xcs_" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+  /checkout/initiate:
+    post:
+      tags: [Checkout]
+      summary: Iniciar o pagamento público
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, paymentMethodType]
+              properties:
+                sessionId: { type: string, pattern: "^xcs_" }
+                paymentMethodType:
+                  $ref: "#/components/schemas/PaymentMethodType"
+                paymentMethodToken:
+                  type: string
+                  description: Token criado pelo SDK/iframe do provider.
+                customer:
+                  type: object
+                  properties:
+                    email: { type: string, format: email }
+                    name: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 255 }
+    PaymentIntentId:
+      in: path
+      name: paymentIntentId
+      required: true
+      schema: { type: string, pattern: "^xpi_" }
+  responses:
+    Success:
+      description: Resposta bem sucedida
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SuccessEnvelope"
+  schemas:
+    PaymentMethodType:
+      type: string
+      enum: [CARD, MB_WAY, MULTIBANCO, BIZUM, PIX, SEPA_DEBIT, APPLE_PAY, GOOGLE_PAY]
+    RegisterInput:
+      type: object
+      required: [name, email, password, businessName, country]
+      properties:
+        name: { type: string, minLength: 2 }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 12 }
+        businessName: { type: string, minLength: 2 }
+        country: { type: string, minLength: 2, maxLength: 2 }
+    PaymentIntentInput:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          example: 124800
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: EUR
+        reference: { type: string, example: order_2048 }
+        storeId: { type: string, format: uuid }
+        customerEmail: { type: string, format: email }
+        description: { type: string }
+        applicationFeeAmount: { type: integer, minimum: 0, default: 0 }
+        paymentMethodType:
+          $ref: "#/components/schemas/PaymentMethodType"
+        paymentMethodToken: { type: string }
+        metadata: { type: object, additionalProperties: true }
+        confirm: { type: boolean, default: false }
+    CheckoutInput:
+      type: object
+      required: [storeId, amount, currency, reference]
+      properties:
+        storeId: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        reference: { type: string }
+        customerEmail: { type: string, format: email }
+        customerName: { type: string }
+        allowedPaymentMethods:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/PaymentMethodType"
+        successUrl: { type: string, format: uri }
+        cancelUrl: { type: string, format: uri }
+        expiresInMinutes: { type: integer, minimum: 5, maximum: 1440, default: 30 }
+        metadata: { type: object, additionalProperties: true }
+    PaymentIntent:
+      type: object
+      properties:
+        id: { type: string, pattern: "^xpi_" }
+        reference: { type: string }
+        amount: { type: string, example: "124800" }
+        feeAmount: { type: string, example: "0" }
+        netAmount: { type: string, example: "124800" }
+        currency: { type: string, example: EUR }
+        status:
+          enum: [REQUIRES_PAYMENT_METHOD, REQUIRES_CONFIRMATION, REQUIRES_ACTION, PROCESSING, REQUIRES_CAPTURE, SUCCEEDED, CANCELED, FAILED]
+        environment: { enum: [TEST, LIVE] }
+        createdAt: { type: string, format: date-time }
+    SuccessEnvelope:
+      type: object
+      required: [success, data, requestId]
+      properties:
+        success: { type: boolean, const: true }
+        data: {}
+        requestId: { type: string }
+    AuthEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                accessToken: { type: string }
+                expiresIn: { type: string, example: 15m }
+    PaymentIntentEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/PaymentIntent"

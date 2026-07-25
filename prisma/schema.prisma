@@ -1,0 +1,771 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  DISABLED
+}
+
+enum OrganizationStatus {
+  PENDING
+  ACTIVE
+  RESTRICTED
+  SUSPENDED
+  CLOSED
+}
+
+enum VerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  ANALYST
+  SUPPORT
+  VIEWER
+}
+
+enum AccountStatus {
+  ACTIVE
+  RESTRICTED
+  SUSPENDED
+  CLOSED
+}
+
+enum AccountType {
+  MERCHANT
+  PLATFORM
+  TREASURY
+}
+
+enum Environment {
+  TEST
+  LIVE
+}
+
+enum StoreStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum ProviderStatus {
+  DRAFT
+  ACTIVE
+  DEGRADED
+  DISABLED
+}
+
+enum PaymentMethodType {
+  CARD
+  MB_WAY
+  MULTIBANCO
+  BIZUM
+  PIX
+  SEPA_DEBIT
+  APPLE_PAY
+  GOOGLE_PAY
+  CRYPTO
+}
+
+enum PaymentIntentStatus {
+  REQUIRES_PAYMENT_METHOD
+  REQUIRES_CONFIRMATION
+  REQUIRES_ACTION
+  PROCESSING
+  REQUIRES_CAPTURE
+  SUCCEEDED
+  CANCELED
+  FAILED
+}
+
+enum PaymentAttemptStatus {
+  CREATED
+  ROUTED
+  REQUIRES_ACTION
+  AUTHORIZED
+  CAPTURED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum CheckoutSessionStatus {
+  OPEN
+  PROCESSING
+  COMPLETED
+  EXPIRED
+  CANCELED
+}
+
+enum RefundStatus {
+  PENDING
+  REQUIRES_ACTION
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum DisputeStatus {
+  WARNING_NEEDS_RESPONSE
+  WARNING_UNDER_REVIEW
+  NEEDS_RESPONSE
+  UNDER_REVIEW
+  WON
+  LOST
+  CLOSED
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  REVENUE
+  EXPENSE
+  EQUITY
+}
+
+enum LedgerBucket {
+  PROVIDER_CLEARING
+  PENDING
+  AVAILABLE
+  RESERVED
+  BLOCKED
+  PAYOUT_CLEARING
+  FEE_REVENUE
+  FEE_EXPENSE
+  REFUND_RESERVE
+  DISPUTE_RESERVE
+  ADJUSTMENT
+}
+
+enum NormalBalance {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerEntryStatus {
+  POSTED
+  REVERSED
+}
+
+enum PayoutStatus {
+  PENDING
+  REQUIRES_APPROVAL
+  APPROVED
+  IN_TRANSIT
+  PAID
+  FAILED
+  CANCELED
+}
+
+enum ExternalAccountStatus {
+  PENDING
+  VERIFIED
+  DISABLED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+  DEAD_LETTER
+}
+
+model User {
+  id            String       @id @default(uuid()) @db.Uuid
+  email         String       @unique
+  passwordHash  String
+  name          String
+  status        UserStatus   @default(ACTIVE)
+  emailVerified Boolean      @default(false)
+  lastLoginAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]   @relation("AuditActor")
+
+  @@map("users")
+}
+
+model Organization {
+  id                 String             @id @default(uuid()) @db.Uuid
+  code               String             @unique
+  legalName          String
+  displayName        String
+  contactEmail       String
+  country            String?
+  status             OrganizationStatus @default(PENDING)
+  verificationStatus VerificationStatus  @default(NOT_SUBMITTED)
+  liveModeEnabled    Boolean            @default(false)
+  metadata           Json               @default("{}")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  memberships        Membership[]
+  accounts           Account[]
+  stores             Store[]
+  providerConnections ProviderConnection[]
+  customers          Customer[]
+  paymentMethods     PaymentMethod[]
+  paymentIntents     PaymentIntent[]
+  checkoutSessions   CheckoutSession[]
+  refunds            Refund[]
+  disputes           Dispute[]
+  ledgerAccounts     LedgerAccount[]
+  ledgerEntries      LedgerEntry[]
+  payouts            Payout[]
+  events             Event[]
+  auditLogs          AuditLog[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @db.Uuid
+  organizationId String         @db.Uuid
+  role           MembershipRole @default(VIEWER)
+  createdAt      DateTime       @default(now())
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+  @@map("memberships")
+}
+
+model Account {
+  id                  String               @id @default(uuid()) @db.Uuid
+  organizationId      String               @db.Uuid
+  code                String               @unique
+  name                String
+  type                AccountType          @default(MERCHANT)
+  status              AccountStatus        @default(ACTIVE)
+  defaultCurrency     String               @default("EUR")
+  environment         Environment          @default(TEST)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  organization        Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  stores              Store[]
+  apiKeys             ApiKey[]
+  providerConnections ProviderConnection[]
+  customers           Customer[]
+  paymentMethods      PaymentMethod[]
+  paymentIntents      PaymentIntent[]
+  checkoutSessions    CheckoutSession[]
+  refunds             Refund[]
+  disputes            Dispute[]
+  ledgerAccounts      LedgerAccount[]
+  ledgerEntries       LedgerEntry[]
+  payouts             Payout[]
+  externalAccounts    ExternalAccount[]
+  webhookEndpoints    WebhookEndpoint[]
+  events              Event[]
+  idempotencyRecords  IdempotencyRecord[]
+  auditLogs           AuditLog[]
+
+  @@index([organizationId, status])
+  @@map("accounts")
+}
+
+model Store {
+  id                    String              @id @default(uuid()) @db.Uuid
+  organizationId        String              @db.Uuid
+  accountId             String              @db.Uuid
+  storeCode             String              @unique
+  name                  String
+  domain                String?
+  status                StoreStatus         @default(DRAFT)
+  defaultCurrency       String              @default("EUR")
+  brandColor            String              @default("#2563FF")
+  logoUrl               String?
+  allowedPaymentMethods PaymentMethodType[] @default([CARD])
+  routingRules          Json                @default("{}")
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  organization          Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account               Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  providerConnections   ProviderConnection[]
+  paymentIntents        PaymentIntent[]
+  checkoutSessions      CheckoutSession[]
+
+  @@index([organizationId, accountId, status])
+  @@map("stores")
+}
+
+model ApiKey {
+  id         String      @id @default(uuid()) @db.Uuid
+  accountId  String      @db.Uuid
+  name       String
+  prefix     String
+  keyHash    String      @unique
+  environment Environment @default(TEST)
+  scopes     String[]    @default([])
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime    @default(now())
+  account    Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, environment, revokedAt])
+  @@map("api_keys")
+}
+
+model ProviderConnection {
+  id                    String         @id @default(uuid()) @db.Uuid
+  organizationId        String         @db.Uuid
+  accountId             String         @db.Uuid
+  storeId               String?        @db.Uuid
+  name                  String
+  provider              String
+  status                ProviderStatus @default(DRAFT)
+  environment           Environment    @default(TEST)
+  credentialsCiphertext String?
+  publicConfig          Json           @default("{}")
+  capabilities          String[]       @default([])
+  priority              Int            @default(100)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  organization          Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account               Account        @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  store                 Store?         @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  attempts              PaymentAttempt[]
+
+  @@unique([accountId, name])
+  @@index([accountId, storeId, status, priority])
+  @@map("provider_connections")
+}
+
+model Customer {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  accountId      String          @db.Uuid
+  email          String?
+  name           String?
+  phone          String?
+  country        String?
+  metadata       Json            @default("{}")
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account         @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  paymentMethods PaymentMethod[]
+  paymentIntents PaymentIntent[]
+
+  @@index([accountId, email])
+  @@map("customers")
+}
+
+model PaymentMethod {
+  id             String            @id
+  organizationId String            @db.Uuid
+  accountId      String            @db.Uuid
+  customerId     String?           @db.Uuid
+  type           PaymentMethodType
+  provider       String
+  providerToken  String
+  fingerprint    String?
+  last4          String?
+  expiryMonth    Int?
+  expiryYear     Int?
+  reusable       Boolean           @default(false)
+  metadata       Json              @default("{}")
+  createdAt      DateTime          @default(now())
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  customer       Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  paymentIntents PaymentIntent[]
+
+  @@index([accountId, customerId, type])
+  @@map("payment_methods")
+}
+
+model PaymentIntent {
+  id                 String              @id
+  organizationId     String              @db.Uuid
+  accountId          String              @db.Uuid
+  storeId            String?             @db.Uuid
+  customerId         String?             @db.Uuid
+  paymentMethodId    String?
+  reference          String
+  amount             BigInt
+  feeAmount          BigInt              @default(0)
+  netAmount          BigInt
+  currency           String
+  status             PaymentIntentStatus @default(REQUIRES_PAYMENT_METHOD)
+  captureMethod      String              @default("automatic")
+  confirmationMethod String              @default("automatic")
+  environment        Environment         @default(TEST)
+  description        String?
+  customerEmail      String?
+  metadata           Json                @default("{}")
+  lastErrorCode      String?
+  lastErrorMessage   String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account            Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  store              Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  paymentMethod      PaymentMethod?       @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  attempts           PaymentAttempt[]
+  charges            Charge[]
+  refunds            Refund[]
+  disputes           Dispute[]
+  checkoutSession    CheckoutSession?
+
+  @@unique([accountId, reference])
+  @@index([organizationId, accountId, status, createdAt(sort: Desc)])
+  @@map("payment_intents")
+}
+
+model PaymentAttempt {
+  id                   String               @id
+  paymentIntentId      String
+  providerConnectionId String?              @db.Uuid
+  provider             String
+  providerPaymentId    String?
+  amount               BigInt
+  currency             String
+  status               PaymentAttemptStatus @default(CREATED)
+  nextAction            Json?
+  providerResponse      Json?
+  failureCode           String?
+  failureMessage        String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  paymentIntent         PaymentIntent        @relation(fields: [paymentIntentId], references: [id], onDelete: Cascade)
+  providerConnection   ProviderConnection?   @relation(fields: [providerConnectionId], references: [id], onDelete: SetNull)
+  charge                Charge?
+
+  @@index([paymentIntentId, status, createdAt(sort: Desc)])
+  @@map("payment_attempts")
+}
+
+model Charge {
+  id               String         @id
+  paymentIntentId  String
+  attemptId        String?        @unique
+  providerChargeId String?
+  status           String
+  amount           BigInt
+  amountCaptured   BigInt         @default(0)
+  currency         String
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  paymentIntent    PaymentIntent  @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+  attempt          PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  refunds          Refund[]
+  disputes         Dispute[]
+
+  @@index([paymentIntentId, createdAt(sort: Desc)])
+  @@map("charges")
+}
+
+model Refund {
+  id             String       @id
+  organizationId String       @db.Uuid
+  accountId      String       @db.Uuid
+  paymentIntentId String
+  chargeId       String?
+  amount         BigInt
+  currency       String
+  status         RefundStatus @default(PENDING)
+  reason         String?
+  providerRefundId String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  paymentIntent  PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+  charge         Charge?      @relation(fields: [chargeId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, status, createdAt(sort: Desc)])
+  @@map("refunds")
+}
+
+model Dispute {
+  id               String        @id
+  organizationId   String        @db.Uuid
+  accountId        String        @db.Uuid
+  paymentIntentId  String
+  chargeId         String?
+  providerDisputeId String?
+  amount           BigInt
+  currency         String
+  status           DisputeStatus
+  reason           String?
+  evidenceDueAt    DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account          Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  paymentIntent    PaymentIntent @relation(fields: [paymentIntentId], references: [id], onDelete: Restrict)
+  charge           Charge?       @relation(fields: [chargeId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, status, createdAt(sort: Desc)])
+  @@map("disputes")
+}
+
+model CheckoutSession {
+  id                    String                @id
+  organizationId        String                @db.Uuid
+  accountId             String                @db.Uuid
+  storeId               String                @db.Uuid
+  paymentIntentId       String?               @unique
+  reference             String
+  amount                BigInt
+  currency              String
+  status                CheckoutSessionStatus @default(OPEN)
+  environment           Environment           @default(TEST)
+  customerEmail         String?
+  customerName          String?
+  allowedPaymentMethods PaymentMethodType[]   @default([CARD])
+  successUrl            String?
+  cancelUrl             String?
+  brandColor            String                @default("#2563FF")
+  logoUrl               String?
+  metadata              Json                  @default("{}")
+  expiresAt             DateTime
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  organization          Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account               Account               @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  store                 Store                 @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  paymentIntent         PaymentIntent?        @relation(fields: [paymentIntentId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, status, expiresAt])
+  @@map("checkout_sessions")
+}
+
+model LedgerAccount {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  accountId      String            @db.Uuid
+  code           String
+  name           String
+  type           LedgerAccountType
+  bucket         LedgerBucket
+  normalBalance  NormalBalance
+  assetCode      String
+  createdAt      DateTime          @default(now())
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines          LedgerLine[]
+
+  @@unique([accountId, code, assetCode])
+  @@index([organizationId, accountId, bucket, assetCode])
+  @@map("ledger_accounts")
+}
+
+model LedgerEntry {
+  id             String            @id
+  sequence       BigInt            @unique @default(autoincrement())
+  organizationId String            @db.Uuid
+  accountId      String            @db.Uuid
+  sourceType     String
+  sourceId       String
+  description    String
+  status         LedgerEntryStatus @default(POSTED)
+  assetCode      String
+  reversalOfId   String?
+  metadata       Json              @default("{}")
+  createdAt      DateTime          @default(now())
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account        Account           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines          LedgerLine[]
+
+  @@unique([sourceType, sourceId])
+  @@index([organizationId, accountId, createdAt(sort: Desc)])
+  @@map("ledger_entries")
+}
+
+model LedgerLine {
+  id              String        @id @default(uuid()) @db.Uuid
+  entryId         String
+  ledgerAccountId String        @db.Uuid
+  debit           BigInt       @default(0)
+  credit          BigInt       @default(0)
+  description     String?
+  createdAt       DateTime     @default(now())
+  entry           LedgerEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  ledgerAccount   LedgerAccount @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@index([ledgerAccountId, createdAt(sort: Desc)])
+  @@map("ledger_lines")
+}
+
+model ExternalAccount {
+  id                String                @id
+  accountId         String                @db.Uuid
+  type              String
+  currency          String
+  country           String
+  holderName        String
+  maskedIdentifier  String
+  fingerprint       String?
+  encryptedPayload  String?
+  status            ExternalAccountStatus @default(PENDING)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  account           Account               @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  payouts           Payout[]
+
+  @@index([accountId, status])
+  @@map("external_accounts")
+}
+
+model Payout {
+  id                String       @id
+  organizationId    String       @db.Uuid
+  accountId         String       @db.Uuid
+  externalAccountId String
+  amount            BigInt
+  feeAmount         BigInt       @default(0)
+  netAmount         BigInt
+  currency          String
+  status            PayoutStatus @default(REQUIRES_APPROVAL)
+  environment       Environment  @default(TEST)
+  provider          String?
+  providerPayoutId  String?
+  failureCode       String?
+  failureMessage    String?
+  expectedArrivalAt DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  account           Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  externalAccount   ExternalAccount @relation(fields: [externalAccountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status, createdAt(sort: Desc)])
+  @@map("payouts")
+}
+
+model WebhookEndpoint {
+  id          String      @id
+  accountId   String      @db.Uuid
+  url         String
+  description String?
+  secretHash  String
+  enabled     Boolean     @default(true)
+  eventTypes  String[]    @default([])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  account     Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  deliveries  WebhookDelivery[]
+
+  @@index([accountId, enabled])
+  @@map("webhook_endpoints")
+}
+
+model Event {
+  id             String       @id
+  organizationId String?      @db.Uuid
+  accountId      String?      @db.Uuid
+  type           String
+  objectType     String
+  objectId       String
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  availableAt    DateTime     @default(now())
+  deliveredAt    DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  account        Account?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  deliveries     WebhookDelivery[]
+
+  @@index([status, availableAt])
+  @@index([accountId, createdAt(sort: Desc)])
+  @@map("events")
+}
+
+model WebhookDelivery {
+  id                 String          @id @default(uuid()) @db.Uuid
+  eventId            String
+  webhookEndpointId  String
+  attempt            Int             @default(1)
+  responseStatus     Int?
+  responseBody       String?
+  deliveredAt        DateTime?
+  nextAttemptAt      DateTime?
+  error              String?
+  createdAt          DateTime        @default(now())
+  event              Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  webhookEndpoint    WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
+
+  @@index([webhookEndpointId, createdAt(sort: Desc)])
+  @@map("webhook_deliveries")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  tokenHash  String   @unique
+  family     String
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, family, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @db.Uuid
+  key          String
+  scope        String
+  requestHash  String
+  responseCode Int?
+  responseBody Json?
+  lockedAt     DateTime @default(now())
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  account      Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, key, scope])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
+model AuditLog {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String?       @db.Uuid
+  accountId      String?       @db.Uuid
+  actorUserId    String?       @db.Uuid
+  action         String
+  objectType     String
+  objectId       String?
+  ipAddress      String?
+  userAgent      String?
+  metadata       Json          @default("{}")
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  account        Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  actor          User?         @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, accountId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
