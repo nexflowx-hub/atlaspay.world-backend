@@ -58,7 +58,11 @@ async function issueSession(
     }),
     refreshToken,
     expiresIn: env.ACCESS_TOKEN_TTL,
-    user,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+    },
     organization,
     account,
     role: membership.role,
