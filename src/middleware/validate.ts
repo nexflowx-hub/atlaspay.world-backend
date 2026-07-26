@@ -26,7 +26,16 @@ export function validate(
       return;
     }
 
-    (request as unknown as Record<Target, unknown>)[target] = result.data;
+    if (target === "query") {
+      Object.defineProperty(request, "query", {
+        value: result.data,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    } else {
+      (request as unknown as Record<Target, unknown>)[target] = result.data;
+    }
     next();
   };
 }
